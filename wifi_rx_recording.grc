@@ -629,8 +629,8 @@ blocks:
   id: parameter
   parameters:
     value: __import__('os').environ.get('CDIG_RECORDINGS', 'recordings')
-    type: str
-    short_id: d
+    type: ''
+    short_id: ''
     label: Recordings folder
     hide: none
   states:
@@ -643,8 +643,8 @@ blocks:
   id: parameter
   parameters:
     value: __import__('os').environ.get('CDIG_CSV', 'frame-analyser.csv')
-    type: str
-    short_id: o
+    type: ''
+    short_id: ''
     label: CSV output
     hide: none
   states:
