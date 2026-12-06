@@ -36,13 +36,19 @@ RECORDING_FILES = {
     "ch6": "Sample2_20MHz_Channel6.bin",
     "ch100": "Sample3_20MHz_Channel100.bin",
 }
-PLOTS = [
-    "experiments/guide/plots/fig2_nwin.png",
-    "experiments/guide/plots/fig3_matched_filter.png",
-    "experiments/frame_analyser/plots/recordings_snr_by_encoding.png",
-    "experiments/frame_analyser/plots/recordings_channel_response.png",
-    "experiments/frame_analyser/plots/impulse_response.png",
-    "experiments/frame_analyser/plots/live_gain_frames_and_snr.png",
+PLOTS = [  # picture, and the title of its page in the PDF
+    ("experiments/guide/plots/fig2_nwin.png",
+     "Window size Nwin: autocorrelation coefficient of one frame (course guide, week 1)"),
+    ("experiments/guide/plots/fig3_matched_filter.png",
+     "Matched filter output for one frame (course guide, week 4)"),
+    ("experiments/frame_analyser/plots/recordings_snr_by_encoding.png",
+     "Frame Analyser: SNR by encoding on the course recordings"),
+    ("experiments/frame_analyser/plots/recordings_channel_response.png",
+     "Frame Analyser: channel response across subcarriers, course recordings"),
+    ("experiments/frame_analyser/plots/impulse_response.png",
+     "Frame Analyser: median power delay profile of the recordings"),
+    ("experiments/frame_analyser/plots/live_gain_frames_and_snr.png",
+     "Frame Analyser live on the Pluto: frames and SNR against gain"),
 ]
 # Each comparison: title, recording, settings to run one after the other, seconds before giving up.
 COMPARISONS = [
@@ -352,9 +358,31 @@ def open_with_system(target):
 
 
 def open_plots():
-    for plot in PLOTS:
-        open_with_system(str(REPO / plot))
-    print(DONE + " Opened %d plots." % len(PLOTS))
+    """Put our plots in one PDF, one page each with a title, and open it. Without Matplotlib,
+    open the pictures one by one instead."""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")                      # draw into files only, never a window
+        import matplotlib.pyplot as plt
+        from matplotlib.backends.backend_pdf import PdfPages
+    except ImportError:
+        for plot, _ in PLOTS:
+            open_with_system(str(REPO / plot))
+        print(DONE + " Opened %d plots (Matplotlib not found, so no PDF)." % len(PLOTS))
+        return True
+    # A new folder each time: on Windows a PDF still open in a viewer can't be overwritten.
+    pdf_path = new_run_folder() / "plots.pdf"
+    with PdfPages(pdf_path) as pdf:
+        for plot, title in PLOTS:
+            page = plt.figure(figsize=(11.69, 8.27))  # A4 landscape, in inches
+            page.suptitle(title, fontsize=14)
+            picture = page.add_axes([0.03, 0.03, 0.94, 0.86])
+            picture.imshow(plt.imread(REPO / plot))
+            picture.axis("off")
+            pdf.savefig(page)
+            plt.close(page)
+    open_with_system(str(pdf_path))
+    print(DONE + " Opened our %d plots in one PDF: %s" % (len(PLOTS), pdf_path))
     return True
 
 
@@ -376,7 +404,7 @@ def main():
         "3": ("Live receiver in GRC with the Pluto, and Wireshark in real time", lambda: live_receiver(env)),
         "4": ("Compare values on a recording (frame counts, no GUI)", lambda: compare(env)),
         "5": ("Open the receiver flowchart on the wiki", open_flowchart),
-        "6": ("Open our result plots", open_plots),
+        "6": ("Open our result plots (one PDF)", open_plots),
     }
     status = {}                    # option -> mark, for the steps already done in this session
     width = max(len(title) for title, _ in menu.values())
