@@ -165,13 +165,17 @@ def new_run_folder():
 
 
 def open_in_grc(flowgraph, folder, env, replace=None):
-    """Copy a flowgraph into the run folder (changing one value if asked) and open it in GRC."""
+    """Copy a flowgraph into the run folder (changing one value if asked) and open it in GRC.
+    GRC's own terminal messages go to grc.log there, so they don't break into the menu. The
+    flowgraph's output (the Frame Analyser's summary) still shows in GRC's console panel."""
     text = (REPO / flowgraph).read_text(encoding="utf-8")
     if replace:
         text = text.replace(*replace)
     copy = folder / flowgraph
     copy.write_text(text, encoding="utf-8")
-    return subprocess.Popen([sys.executable, "-c", GRC_MAIN, str(copy)], cwd=str(folder), env=env)
+    log = open(folder / "grc.log", "w")
+    return subprocess.Popen([sys.executable, "-c", GRC_MAIN, str(copy)], cwd=str(folder), env=env,
+                            stdout=log, stderr=subprocess.STDOUT)
 
 
 def follow_capture(pcap, grc, wireshark):
@@ -185,7 +189,9 @@ def follow_capture(pcap, grc, wireshark):
             shark, sent = None, 0
         if size > sent:
             if shark is None:
-                shark = subprocess.Popen([wireshark, "-k", "-i", "-"], stdin=subprocess.PIPE)
+                log = open(pcap.parent / "wireshark.log", "w")   # its messages, away from the menu
+                shark = subprocess.Popen([wireshark, "-k", "-i", "-"], stdin=subprocess.PIPE,
+                                         stdout=log, stderr=subprocess.STDOUT)
                 print("\n" + DONE + " Wireshark opened: the frames appear as they are decoded.")
             with open(pcap, "rb") as capture:
                 capture.seek(sent)
@@ -243,13 +249,17 @@ def check_setup(recordings, env):
     return modules_ok and recordings_ok and bool(pluto) and bool(wireshark) and not problem
 
 
-def started(grc, what):
-    """Tell whether GRC is still open two seconds after starting: if something is missing, it closes at once."""
+def started(grc, folder, what):
+    """Tell whether GRC is still open two seconds after starting: if something is missing, it closes
+    at once. Then the end of its log is shown, since its messages no longer reach the terminal."""
     time.sleep(2)
     if grc.poll() is None:
         print(DONE + " " + what)
         return True
-    print(FAILED + " GRC closed straight away: see its messages above.")
+    log = folder / "grc.log"
+    print(FAILED + " GRC closed straight away. The end of " + str(log) + ":")
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines()[-8:]:
+        print("    " + line)
     return False
 
 
@@ -258,7 +268,7 @@ def recording_receiver(env):
     env = dict(env, CDIG_CSV=str(folder / "frames.csv"))
     grc = open_in_grc("wifi_rx_recording.grc", folder, env)
     print()
-    if not started(grc, "GRC opened the recording receiver (a copy in %s)." % folder):
+    if not started(grc, folder, "GRC opened the recording receiver (a copy in %s)." % folder):
         return False
     print("  Recording:          'recording' parameter (0 = ch36, 1 = ch6, 2 = ch100)")
     print("  Threshold:          double-click WiFi Sync Short (ours: 0.56)")
@@ -280,7 +290,7 @@ def live_receiver(env):
     grc = open_in_grc("wifi_rx_pluto_analyser.grc", folder, env,
                       replace=("value: ip:pluto.local", "value: " + uri))
     print()
-    if not started(grc, "GRC opened the live receiver on %s (a copy in %s)." % (uri, folder)):
+    if not started(grc, folder, "GRC opened the live receiver on %s (a copy in %s)." % (uri, folder)):
         return False
     print("In the running window: gain slider, channel and equalizer drop-downs.")
     print("Press F6 to run. frames.csv and frames.pcap are written in that folder.")
@@ -359,11 +369,19 @@ def main():
         for key, (title, _) in menu.items():
             print("  %s  %-*s  %s" % (key, width, title, status.get(key, "")))
         print("  q  Quit (GRC and Wireshark stay open; a live Wireshark view keeps updating until GRC closes)")
-        choice = input("> ").strip().lower()
+        try:
+            choice = input("> ").strip().lower()
+        except (EOFError, KeyboardInterrupt):   # Ctrl+D or Ctrl+C at the menu: quit
+            print()
+            break
         if choice == "q":
             break
         if choice in menu:
-            worked = menu[choice][1]()
+            try:
+                worked = menu[choice][1]()
+            except KeyboardInterrupt:          # Ctrl+C during a step: back to the menu
+                print("\n" + FAILED + " Stopped.")
+                worked = False
             if worked is not None:     # None: nothing was run (e.g. went back from a submenu)
                 status[choice] = DONE if worked else FAILED
 
