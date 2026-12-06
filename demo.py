@@ -200,6 +200,7 @@ def follow_capture(pcap, grc, wireshark):
                 shark.stdin.write(data)
                 shark.stdin.flush()
             except OSError:                      # Wireshark was closed
+                stop_feeding(shark)              # drop what is left in the pipe, quietly
                 return
             sent += len(data)
         time.sleep(0.2)
