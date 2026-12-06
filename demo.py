@@ -71,12 +71,15 @@ GRC_MAIN = "import sys; from gnuradio.grc.main import main; sys.exit(main())"
 CHECK_MODULES = """
 import importlib, sys
 done, failed = sys.argv[1], sys.argv[2]
+missing = False
 for name in ("gnuradio.gr", "gnuradio.grc.main", "gnuradio.iio", "ieee802_11", "frame_analyser"):
     try:
         importlib.import_module(name)
         print("  " + done + " " + name)
     except Exception as error:
         print("  " + failed + " " + name + " (" + str(error) + ")")
+        missing = True
+sys.exit(1 if missing else 0)
 """
 
 
@@ -208,23 +211,24 @@ def stop_feeding(shark):
 
 
 def count_frames(recording, settings, timeout, env):
-    """Run the receiver without a GUI on a recording. Returns whether it finished, and its answer."""
+    """Run the receiver without a GUI on a recording. Returns "done", "stalled" or "failed", and the answer."""
     command = [sys.executable, str(REPO / "experiments" / "guide" / "rx_chain.py"), recording, *settings]
     start = time.time()
     try:
         result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return False, "no answer after %d s: the receiver stalled" % timeout
+        return "stalled", "no answer after %d s: the receiver stalled" % timeout
     if result.returncode != 0:
-        return False, "failed: " + (result.stderr.strip().splitlines() or ["no message"])[-1]
-    return True, "%s frames (%.0f s)" % (result.stdout.strip().splitlines()[-1], time.time() - start)
+        return "failed", "failed: " + (result.stderr.strip().splitlines() or ["no message"])[-1]
+    return "done", "%s frames (%.0f s)" % (result.stdout.strip().splitlines()[-1], time.time() - start)
 
 
 def check_setup(recordings, env):
     print("\nPython: " + sys.executable)
     print("GNU Radio and our blocks:", flush=True)   # before the child Python prints
-    subprocess.run([sys.executable, "-c", CHECK_MODULES, DONE, FAILED], env=env)
+    modules_ok = subprocess.run([sys.executable, "-c", CHECK_MODULES, DONE, FAILED], env=env).returncode == 0
     print("Recordings in " + str(recordings) + ":")
+    recordings_ok = has_recordings(recordings)
     for file in RECORDING_FILES.values():
         print("  %s %s" % (DONE if (recordings / file).exists() else FAILED, file))
     pluto = find_pluto()
@@ -236,6 +240,7 @@ def check_setup(recordings, env):
         print("  " + DONE + " " + wireshark)
     else:
         print("  " + FAILED + " " + (problem or "not found"))
+    return modules_ok and recordings_ok and bool(pluto) and bool(wireshark) and not problem
 
 
 def started(grc, what):
@@ -254,7 +259,7 @@ def recording_receiver(env):
     grc = open_in_grc("wifi_rx_recording.grc", folder, env)
     print()
     if not started(grc, "GRC opened the recording receiver (a copy in %s)." % folder):
-        return
+        return False
     print("  Recording:          'recording' parameter (0 = ch36, 1 = ch6, 2 = ch100)")
     print("  Threshold:          double-click WiFi Sync Short (ours: 0.56)")
     print("  Window Nwin:        the window_size variable (ours: 48)")
@@ -262,20 +267,21 @@ def recording_receiver(env):
     print("  Equalizer:          drop-down in the running window (LS, LMS, Linear Comb, STA)")
     print("Press F6 to run. When the recording ends, press Stop: the Frame Analyser prints its")
     print("summary in GRC's console and writes frames.csv in that folder (each F6 overwrites it).")
+    return True
 
 
 def live_receiver(env):
     uri = find_pluto()
     if uri is None:
         print("\n" + FAILED + " The Pluto was not found. Connect it by USB and wait until it is ready.")
-        return
+        return False
     folder = new_run_folder()
     env = dict(env, CDIG_LIVE_RUN=str(folder))
     grc = open_in_grc("wifi_rx_pluto_analyser.grc", folder, env,
                       replace=("value: ip:pluto.local", "value: " + uri))
     print()
     if not started(grc, "GRC opened the live receiver on %s (a copy in %s)." % (uri, folder)):
-        return
+        return False
     print("In the running window: gain slider, channel and equalizer drop-downs.")
     print("Press F6 to run. frames.csv and frames.pcap are written in that folder.")
     wireshark = find_wireshark()
@@ -286,6 +292,7 @@ def live_receiver(env):
         threading.Thread(target=follow_capture, args=(folder / "frames.pcap", grc, wireshark)).start()
         print("Wireshark opens when the first frame is decoded.")
     print("The capture can show nearby devices' addresses: don't publish it or screenshots of it.")
+    return True
 
 
 def compare(env):
@@ -299,31 +306,36 @@ def compare(env):
         values = input("Values, e.g. threshold=0.4 window=32 sync_length=320: ").split()
         if recording not in RECORDING_FILES:
             print(FAILED + " Unknown recording.")
-            return
+            return None
         runs, timeout = [values], 120
     elif choice.isdigit() and 1 <= int(choice) <= len(COMPARISONS):
         _, recording, settings, timeout = COMPARISONS[int(choice) - 1]
         runs = [[setting] for setting in settings]
     else:
-        return
+        return None
     print("Recording %s, everything else at our defaults." % recording)
+    errors = 0
     for values in runs:
         label = " ".join(values) or "defaults"
         print("  %-28s ..." % label, end=" ", flush=True)
-        finished, answer = count_frames(recording, values, timeout, env)
-        print((DONE if finished else FAILED) + " " + answer)
-    print(DONE + " Comparison finished.")
+        outcome, answer = count_frames(recording, values, timeout, env)
+        print((DONE if outcome == "done" else FAILED) + " " + answer)
+        errors += outcome == "failed"      # a stall is a result we show, not an error
+    print((FAILED + " Comparison finished with errors.") if errors else (DONE + " Comparison finished."))
+    return errors == 0
 
 
 def open_plots():
     for plot in PLOTS:
         webbrowser.open((REPO / plot).as_uri())
     print(DONE + " Opened %d plots in the browser." % len(PLOTS))
+    return True
 
 
 def open_flowchart():
     webbrowser.open(WIKI_FLOWCHART)
     print(DONE + " Opened the flowchart in the browser.")
+    return True
 
 
 def main():
@@ -340,16 +352,20 @@ def main():
         "5": ("Open the receiver flowchart on the wiki", open_flowchart),
         "6": ("Open our result plots", open_plots),
     }
+    status = {}                    # option -> mark, for the steps already done in this session
+    width = max(len(title) for title, _ in menu.values())
     while True:
         print("\n802.11a receiver demo")
         for key, (title, _) in menu.items():
-            print("  %s  %s" % (key, title))
+            print("  %s  %-*s  %s" % (key, width, title, status.get(key, "")))
         print("  q  Quit (GRC and Wireshark stay open; a live Wireshark view keeps updating until GRC closes)")
         choice = input("> ").strip().lower()
         if choice == "q":
             break
         if choice in menu:
-            menu[choice][1]()
+            worked = menu[choice][1]()
+            if worked is not None:     # None: nothing was run (e.g. went back from a submenu)
+                status[choice] = DONE if worked else FAILED
 
 
 if __name__ == "__main__":
