@@ -71,7 +71,7 @@ python3 demo.py                              # Linux
 C:\Radioconda\python.exe demo.py             # Windows
 ```
 
-The course recordings stay on each computer, never in the repository. The helper looks for them in `CDIG_RECORDINGS`, then in `recordings/` inside or next to the repository; if they aren't there it asks for the folder once and remembers it on that computer (`--recordings FOLDER` picks another). GRC opens a copy of each flowgraph in `demo-runs/` (ignored by Git), so the repository's flowgraphs stay unchanged. On Linux, real-time Wireshark needs the user in the `wireshark` group; the setup check says so.
+The course recordings stay on each computer, never in the repository. The helper looks for them in `CDIG_RECORDINGS`, then in `recordings/` inside or next to the repository; if they aren't there it asks for the folder once and remembers it on that computer (`--recordings FOLDER` picks another). GRC opens a copy of each flowgraph in `demo-runs/` (ignored by Git), so the repository's flowgraphs stay unchanged. On Linux, real-time Wireshark needs the user in the `wireshark` group; the setup check says so. Tested on Debian 13 (including live on the Pluto) and on Windows with Radioconda.
 
 ## Frame Analyser block
 
