@@ -16,3 +16,6 @@ recordings/
 
 wifi_rx_pluto_analyser.py
 live-runs/
+
+# Copies of the flowgraphs and their output made by demo.py
+demo-runs/
