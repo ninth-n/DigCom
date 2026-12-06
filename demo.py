@@ -285,22 +285,26 @@ def live_receiver(env):
     if uri is None:
         print("\n" + FAILED + " The Pluto was not found. Connect it by USB and wait until it is ready.")
         return False
+    # Ask about Wireshark before opening GRC, so GRC's window doesn't cover the question.
+    wireshark = find_wireshark()
+    print()
+    if wireshark is None or wireshark_problem():
+        print(FAILED + " No real-time Wireshark: " + (wireshark_problem() or "Wireshark was not found."))
+        follow = False
+    else:
+        follow = input("Show the frames in Wireshark in real time? [Y/n] ").strip().lower() != "n"
     folder = new_run_folder()
     env = dict(env, CDIG_LIVE_RUN=str(folder))
     grc = open_in_grc("wifi_rx_pluto_analyser.grc", folder, env,
                       replace=("value: ip:pluto.local", "value: " + uri))
-    print()
     if not started(grc, folder, "GRC opened the live receiver on %s (a copy in %s)." % (uri, folder)):
         return False
     print("In the running window: gain slider, channel and equalizer drop-downs.")
     print("Press F6 to run. frames.csv and frames.pcap are written in that folder.")
-    wireshark = find_wireshark()
-    if wireshark is None or wireshark_problem():
-        print(FAILED + " No real-time Wireshark: " + (wireshark_problem() or "Wireshark was not found."))
-    elif input("Show the frames in Wireshark in real time? [Y/n] ").strip().lower() != "n":
+    if follow:
         # Not a daemon thread: quitting the menu still feeds Wireshark until GRC is closed.
         threading.Thread(target=follow_capture, args=(folder / "frames.pcap", grc, wireshark)).start()
-        print("Wireshark opens when the first frame is decoded.")
+        print("Wireshark opens after F6, when the capture starts.")
     print("The capture can show nearby devices' addresses: don't publish it or screenshots of it.")
     return True
 
