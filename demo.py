@@ -340,15 +340,26 @@ def compare(env):
     return errors == 0
 
 
+def open_with_system(target):
+    """Open a file or web page with the computer's default program. Its messages (KDE prints
+    many) are thrown away so they don't break into the menu."""
+    if os.name == "nt":
+        os.startfile(target)
+    elif shutil.which("xdg-open"):
+        subprocess.Popen(["xdg-open", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        webbrowser.open(target)
+
+
 def open_plots():
     for plot in PLOTS:
-        webbrowser.open((REPO / plot).as_uri())
-    print(DONE + " Opened %d plots in the browser." % len(PLOTS))
+        open_with_system(str(REPO / plot))
+    print(DONE + " Opened %d plots." % len(PLOTS))
     return True
 
 
 def open_flowchart():
-    webbrowser.open(WIKI_FLOWCHART)
+    open_with_system(WIKI_FLOWCHART)
     print(DONE + " Opened the flowchart in the browser.")
     return True
 
